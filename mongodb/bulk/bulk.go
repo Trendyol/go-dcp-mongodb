@@ -131,7 +131,7 @@ func (b *Bulk) AddActions(
 
 		bytes, err := sonic.Marshal(action)
 		if err != nil {
-			logger.Log.Error("error marshaling action: %v", err)
+			logger.Log.Error("error marshaling action", "error", err)
 			continue
 		}
 		size := len(bytes)
@@ -173,7 +173,7 @@ func (b *Bulk) getCollectionName(couchbaseCollectionName string) string {
 		return mongoCollectionName
 	}
 
-	logger.Log.Error("there is no collection mapping for couchbase collection: %s", couchbaseCollectionName)
+	logger.Log.Error("there is no collection mapping for couchbase collection", "collection", couchbaseCollectionName)
 	panic(fmt.Errorf("there is no collection mapping for couchbase collection: %s", couchbaseCollectionName))
 }
 
@@ -204,7 +204,7 @@ func (b *Bulk) flushMessages() {
 	if len(b.batch) > 0 {
 		err := b.bulkRequest()
 		if err != nil {
-			logger.Log.Error("error while bulk request: %v", err)
+			logger.Log.Error("error while bulk request", "error", err)
 			panic(err)
 		}
 
@@ -300,7 +300,7 @@ func (b *Bulk) processBatchChunk(ctx context.Context, batchItems []BatchItem) fu
 				if mongoErr, ok := err.(mongo.BulkWriteException); ok {
 					for _, writeErr := range mongoErr.WriteErrors {
 						if writeErr.Code == 11000 {
-							logger.Log.Error("Duplicate key error: %v\n", err)
+							logger.Log.Error("duplicate key error", "error", err)
 						}
 					}
 					continue

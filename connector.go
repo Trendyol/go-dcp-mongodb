@@ -13,7 +13,7 @@ import (
 	"github.com/Trendyol/go-dcp-mongodb/mongodb/bulk"
 	"github.com/Trendyol/go-dcp/logger"
 	"github.com/Trendyol/go-dcp/models"
-	"github.com/sirupsen/logrus"
+	"github.com/rs/zerolog"
 	yamlv3 "gopkg.in/yaml.v3"
 )
 
@@ -143,7 +143,7 @@ func newConnector(cf any, mapper Mapper) (Connector, error) {
 
 	dcp, err := godcp.NewDcp(&cfg.Dcp, connector.listener)
 	if err != nil {
-		logger.Log.Error("Dcp error: %v", err)
+		logger.Log.Error("Dcp error", "error", err)
 		return nil, err
 	}
 
@@ -176,9 +176,7 @@ func (c ConnectorBuilder) Build() (Connector, error) {
 	return newConnector(c.config, c.mapper)
 }
 
-func (c ConnectorBuilder) SetLogger(logrus *logrus.Logger) ConnectorBuilder {
-	logger.Log = &logger.Loggers{
-		Logrus: logrus,
-	}
+func (c ConnectorBuilder) SetLogger(zero zerolog.Logger) ConnectorBuilder {
+	logger.Set(zero)
 	return c
 }
