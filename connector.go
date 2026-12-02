@@ -2,6 +2,7 @@ package dcpmongodb
 
 import (
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,7 +14,6 @@ import (
 	"github.com/Trendyol/go-dcp-mongodb/mongodb/bulk"
 	"github.com/Trendyol/go-dcp/logger"
 	"github.com/Trendyol/go-dcp/models"
-	"github.com/rs/zerolog"
 	yamlv3 "gopkg.in/yaml.v3"
 )
 
@@ -176,7 +176,7 @@ func (c ConnectorBuilder) Build() (Connector, error) {
 	return newConnector(c.config, c.mapper)
 }
 
-func (c ConnectorBuilder) SetLogger(zero zerolog.Logger) ConnectorBuilder {
-	logger.Set(zero)
+func (c ConnectorBuilder) SetLogger(l *slog.Logger) ConnectorBuilder {
+	logger.Set(l)
 	return c
 }
