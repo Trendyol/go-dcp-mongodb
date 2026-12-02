@@ -13,7 +13,7 @@ func mapper(event couchbase.Event) []mongodb.Model {
 
 	valueMap, err := parseEventValue(event.Value)
 	if err != nil {
-		logger.Log.Error("Failed to parse document - Key: %s, Value: %s, Error: %v", docID, string(event.Value), err)
+		logger.Log.Error("failed to parse document", "key", docID, "value", string(event.Value), "error", err)
 	}
 
 	valueMap["_id"] = docID
