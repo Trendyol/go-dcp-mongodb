@@ -12,28 +12,28 @@ func main() {
 	connector, err := dcpmongodb.NewConnectorBuilder(config.Config{
 		MongoDB: config.MongoDB{
 			Connection: config.Connection{
-				URI:      "localhost:27017",
+				URI:      "mongodb://localhost:27017",
 				Database: "exampleDB",
 			},
 			CollectionMapping: map[string]string{
 				"_default": "exampleCollection",
 			},
 			Batch: config.BatchConfig{
-				TickerDuration:    10 * time.Second,
+				TickerDuration:    time.Second,
 				MessageCountLimit: 1000,
 				ByteSizeLimit:     "10mb",
-				ConcurrentRequest: 1,
+				ConcurrentRequest: 4,
 			},
 			ConnectionPool: config.ConnectionPool{
 				MaxPoolSize:   100,
 				MinPoolSize:   5,
-				MaxIdleTimeMS: 300000, // 5 minutes
+				MaxIdleTimeMS: 300000,
 			},
 			Timeouts: config.Timeouts{
-				ConnectTimeoutMS:         10000, // 10 seconds
-				ServerSelectionTimeoutMS: 30000, // 30 seconds
-				SocketTimeoutMS:          30000, // 30 seconds
-				BulkRequestTimeoutMS:     30000, // 30 seconds
+				ConnectTimeoutMS:         10000,
+				ServerSelectionTimeoutMS: 30000,
+				SocketTimeoutMS:          30000,
+				BulkRequestTimeoutMS:     30000,
 			},
 			ShardKeys: []string{"customer.id"},
 		},

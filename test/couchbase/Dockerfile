@@ -1,9 +1,9 @@
-FROM couchbase:7.6.3@sha256:dc0ca4b3b34fe9c063103539ed15ea4738e966c5f4978d004394aeb3ba99dd99
+FROM couchbase/server:8.0.4@sha256:a84e05d6ec555227201d299bd2ba997b0250bbf6a92ca75dc4fc07de50932aaa
 
-ADD configure.sh /configure.sh
-RUN chmod +x /configure.sh
-RUN echo " image starting"
+COPY --chown=1000:1000 --chmod=0755 configure.sh /configure.sh
 
-EXPOSE 8091 8092 8093 8094 8095 8096 11207 11210 11211
+USER couchbase
 
-CMD ["/configure.sh"] 
+EXPOSE 8091 11210
+
+CMD ["/configure.sh"]

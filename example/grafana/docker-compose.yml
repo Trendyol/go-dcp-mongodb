@@ -1,9 +1,7 @@
-version: '3.9'
-
 volumes:
-  prometheus_data: { }
-  grafana_data: { }
-  mongodb_data: { }
+  prometheus_data: {}
+  grafana_data: {}
+  mongodb_data: {}
 
 services:
   go-dcp-mongodb:
@@ -20,13 +18,9 @@ services:
       mongodb:
         condition: service_healthy
     restart: on-failure
-    environment:
-      - WAIT_HOSTS=mongodb:27017,couchbase:8091
-      - WAIT_HOSTS_TIMEOUT=300
-      - WAIT_SLEEP_INTERVAL=5
 
   mongodb:
-    image: mongo:7.0
+    image: mongo:8.0@sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908
     container_name: mongodb
     ports:
       - "27017:27017"
@@ -35,11 +29,11 @@ services:
     volumes:
       - mongodb_data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 30s
+      start_period: 15s
 
   couchbase:
     build: ./couchbase
@@ -64,7 +58,7 @@ services:
       - 9090
 
   grafana:
-    image: grafana/grafana:10.0.0
+    image: grafana/grafana:11.2.0
     container_name: grafana
     volumes:
       - grafana_data:/var/lib/grafana

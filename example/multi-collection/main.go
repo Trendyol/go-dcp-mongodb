@@ -11,52 +11,42 @@ import (
 func mapper(event couchbase.Event) []mongodb.Model {
 	docID := string(event.Key)
 
+	if event.IsDeleted || event.IsExpired {
+		return []mongodb.Model{&mongodb.Raw{
+			Document:  bson.M{"_id": docID},
+			Operation: mongodb.Delete,
+			ID:        docID,
+		}}
+	}
+
 	valueMap, err := parseEventValue(event.Value)
 	if err != nil {
-		logger.Log.Error("failed to parse document", "key", docID, "value", string(event.Value), "error", err)
+		logger.Log.Error("failed to parse document", "key", docID, "collection", event.CollectionName, "error", err)
+		return nil
 	}
 
 	valueMap["_id"] = docID
 	valueMap["sourceCollection"] = event.CollectionName
 
-	operation := determineOperation(event)
-
-	model := &mongodb.Raw{
+	return []mongodb.Model{&mongodb.Raw{
 		Document:  valueMap,
-		Operation: operation,
+		Operation: mongodb.Upsert,
 		ID:        docID,
-	}
-
-	return []mongodb.Model{model}
+	}}
 }
 
-func parseEventValue(eventValue []byte) (map[string]interface{}, error) {
-	valueMap := make(map[string]interface{})
-
-	if eventValue == nil {
+func parseEventValue(eventValue []byte) (bson.M, error) {
+	valueMap := make(bson.M)
+	if len(eventValue) == 0 {
 		return valueMap, nil
 	}
-
 	err := bson.UnmarshalExtJSON(eventValue, false, &valueMap)
 	return valueMap, err
 }
 
-func determineOperation(event couchbase.Event) mongodb.OperationType {
-	switch {
-	case event.IsDeleted || event.IsExpired:
-		return mongodb.Delete
-	case event.IsMutated:
-		return mongodb.Upsert
-	default:
-		return mongodb.Insert
-	}
-}
-
 func main() {
 	connector, err := dcpmongodb.NewConnectorBuilder("config.yml").
-		SetMapper(func(e couchbase.Event) []mongodb.Model {
-			return mapper(e)
-		}).
+		SetMapper(mapper).
 		Build()
 	if err != nil {
 		panic(err)
