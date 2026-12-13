@@ -19,23 +19,24 @@ metadata:
   type: couchbase
 mongodb:
   connection:
-    uri: "localhost:27017"
+    uri: "mongodb://localhost:27017"
     database: exampleDB
   collectionMapping:
     _default: exampleCollection1
     testCollection: exampleCollection2
   batch:
-    tickerDuration: 10s
+    tickerDuration: 1s
     messageCountLimit: 1000
     byteSizeLimit: "10mb"
-    concurrentRequest: 1
+    concurrentRequest: 4
   connectionPool:
     maxPoolSize: 100
     minPoolSize: 5
-    maxIdleTimeMS: 300000  # 5 minutes
+    maxIdleTimeMS: 300000
   timeouts:
-    connectTimeoutMS: 10000  # 10 seconds
-    serverSelectionTimeoutMS: 30000  # 30 seconds
-    socketTimeoutMS: 30000  # 30 seconds
+    connectTimeoutMS: 10000
+    serverSelectionTimeoutMS: 30000
+    socketTimeoutMS: 30000
+    bulkRequestTimeoutMS: 30000
   shardKeys:
-    - "customer.id" 
+    - "customer.id"

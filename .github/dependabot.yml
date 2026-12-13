@@ -3,10 +3,51 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "daily"
-    open-pull-requests-limit: 10
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns:
+          - "*"
     commit-message:
-      prefix: "chore: bump"
-    allow:
-      - dependency-name: github.com/Trendyol/go-dcp
-      - dependency-name: go.mongodb.org/mongo-driver
+      prefix: "chore"
+
+  - package-ecosystem: "gomod"
+    directories:
+      - "/"
+      - "/test/integration"
+      - "/example/default-mapper"
+      - "/example/grafana"
+      - "/example/multi-collection"
+      - "/example/simple"
+      - "/example/simple-logger"
+      - "/example/struct-config"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/test/couchbase"
+      - "/test/integration"
+      - "/example/default-mapper"
+      - "/example/grafana"
+      - "/example/grafana/couchbase"
+      - "/example/multi-collection"
+      - "/example/simple"
+      - "/example/simple-logger"
+      - "/example/struct-config"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"

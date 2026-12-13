@@ -1,142 +1,127 @@
+# Go DCP MongoDB
 
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Trendyol/go-dcp-mongodb/badge)](https://scorecard.dev/viewer/?uri=github.com/Trendyol/go-dcp-mongodb)
-# Go Dcp MongoDB
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Trendyol/go-dcp-mongodb/badge)](https://scorecard.dev/viewer/?uri=github.com/Trendyol/go-dcp-mongodb) [![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Trendyol/go-dcp-mongodb/badges/coverage.json)](https://github.com/Trendyol/go-dcp-mongodb/actions/workflows/build.yml) [![Go Reference](https://pkg.go.dev/badge/github.com/Trendyol/go-dcp-mongodb.svg)](https://pkg.go.dev/github.com/Trendyol/go-dcp-mongodb) [![Go Report Card](https://goreportcard.com/badge/github.com/Trendyol/go-dcp-mongodb)](https://goreportcard.com/report/github.com/Trendyol/go-dcp-mongodb)
 
-**Go Dcp MongoDB** streams documents from Couchbase Database Change Protocol (DCP) and writes to
-MongoDB document in near real-time.
+Stream documents from Couchbase DCP to MongoDB in near real-time with [go-dcp](https://github.com/Trendyol/go-dcp) (`BatchConsumer`, at-least-once ack-gated checkpoints) and `go.mongodb.org/mongo-driver`.
 
 ## Features
 
-* **Custom routing** support(see [Example](#example)).
-* **Update multiple documents** for a DCP event(see [Example](#example)).
-* **Collection mapping** support for routing different Couchbase collections to different MongoDB collections.
-* Handling different DCP events such as **expiration, deletion and mutation**(see [Example](#example)).
-* **Managing batch configurations** such as maximum batch size, batch bytes, batch ticker durations.
-* **Advanced connection pool management** with configurable pool sizes and idle timeouts.
-* **Comprehensive timeout configurations** for connection, server selection, and socket operations.
-* **Scale up and down** by custom membership algorithms(Couchbase, KubernetesHa, Kubernetes StatefulSet or
-  Static, see [examples](https://github.com/Trendyol/go-dcp#examples)).
-* **Easily manageable configurations**.
+* **Pipelined concurrent MongoDB writes** (`concurrentRequest: 4`, `maxBulkWriteOps: 1000`) with strict intra- and cross-batch per-`(collection, _id)` ordering (plus barriers for unkeyed raw models), optional same-key coalescing, and FIFO offset acknowledgment.
+* **Fast JSON & Extended JSON mapping**: `DefaultMapper` decodes standard JSON with exact `int32`/`int64`/`float64` preservation (falling back automatically to `bson.UnmarshalExtJSON` for `$date`/`$oid` Extended JSON) and runs in parallel across micro-batches; customize via per-event `SetMapper` or batch-level `SetBatchMapper`.
+* **Flexible write operations & shard key filters**: `Upsert`, `Update` (full replace or partial `$set`/`$inc` `UpdateOneModel`), `Insert`, `InsertOnly`, `Delete`, arbitrary `mongo.WriteModel` escape hatch, and nested dot-path `shardKeys` query filters.
+* **Resilient retries & per-document isolation**: context-aware exponential backoff with `crypto/rand` jitter for transient MongoDB errors (primary step-downs, network/timeout errors, retryable write concern errors; ambiguous errors gated on idempotency), partial `BulkWriteException` handling, optional `bulk.SinkResponseHandler` (`OnSuccess`/`OnError`), and 15s bounded graceful shutdown (including bounded `Disconnect`).
+* **TLS / mTLS & auth hardening**: smart `mongodb://` / `mongodb+srv://` URI normalization, TLS 1.2+ CA/client certs (`mongodb.tls.*`), `authSource`, `authMechanism`, `writeConcern`, `direct`, upfront validation, safe YAML `${ENV_VAR}` scalar expansion, and redacted password/URI logging.
+* **Horizontal scaling & observability**: all `go-dcp` membership strategies (`Couchbase`, `KubernetesHa`, `Kubernetes StatefulSet`, `Static`), OpenTelemetry spans (`mongodb.flush`, `mongodb.bulk_write`), and 22 MongoDB-sink Prometheus metrics.
 
-## Example
+## Benchmarks
 
-[Struct Config](example/struct-config/main.go)
+**31,591** `travel-sample` JSON docs (`1,145 B` avg, `34.5 MiB` total, `_default._default`), Couchbase `8.0.4` → MongoDB `8.0` (static membership, `100ms` ticker across all runs, collection dropped between runs, Ryzen 9 7945HX 16 vCPU, `Go 1.26.11`, non-`-race`). All rows are 5-run medians.
 
-[File Config](example/simple/main.go)
+| Configuration (`prio` / `conc` / `batch` / `cp`) | Time | Throughput | Speedup vs. `v0.1.0` | Peak Heap |
+|:---|:---:|:---:|:---:|:---:|
+| Unmodified `v0.1.0` (`low` / `c1` / `1000`) | 6.191s | 5,103 /s | 1.00× | 159.6 MiB |
+| Sync legacy settings (`low` / `c1` / `1000` / `manual`) | 4.168s | 7,579 /s | 1.49× | 58.8 MiB |
+| Sync high priority (`high` / `c1` / `1000` / `auto`) | 4.151s | 7,610 /s | 1.49× | 58.9 MiB |
+| **Default (`high` / `c4` / `1000` / `auto`)** | **1.133s** | **27,876 /s** | **5.46×** | **184.5 MiB** |
+| Tuned (`high` / `c8` / `500` / `auto`) | **0.883s** | **35,762 /s** | **7.01×** | **171.1 MiB** |
 
-[Default Mapper](example/default-mapper/main.go)
+> Sync mode is **1.49× faster** and cuts peak heap by **63%** (`58.8 MiB` vs. `159.6 MiB`) by removing per-event `sonic.Marshal` serialization and speeding up JSON decoding; default pipelining (`c4`) reaches **27,876 /s** (**5.46×**) and tuned batching (`c8` / `500`) reaches **35,762 /s** (**7.01×**) while preserving per-key ordering and ack-after-write durability.
+
+## Quick Start
+
+```go
+package main
+
+import (
+	dcpmongodb "github.com/Trendyol/go-dcp-mongodb"
+)
+
+func main() {
+	c, err := dcpmongodb.NewConnectorBuilder("config.yml").Build()
+	if err != nil {
+		panic(err)
+	}
+	defer c.Close()
+	c.Start()
+}
+```
+
+Examples: [Default Mapper](example/default-mapper/main.go) · [Simple](example/simple/main.go) · [Multi-Collection](example/multi-collection/main.go) · [Struct Config](example/struct-config/main.go) · [Custom Logger](example/simple-logger/main.go) · [Grafana & Prometheus](example/grafana)
+
+**Builder options:** `SetMapper` · `SetBatchMapper` · `SetSinkResponseHandler` · `SetClient` · `SetMetadata` / `SetMetadataFunc` · `SetLogger` · `SetMetricCollectors` (plus `connector.GetBulk()`, `connector.GetMongoClient()`, and `connector.GetDcpClient()`).
+
+> Use `mongodb.Raw{ID: id, Update: bson.M{"$set": ...}, Operation: mongodb.Upsert, Idempotent: true}` for partial `UpdateOne` writes or `mongodb.Raw{WriteModel: ...}` for custom `mongo.WriteModel` operations (non-idempotent operations such as `InsertOnly` or `$inc` updates are not retried on ambiguous network/timeout errors unless `Idempotent: true` is set). Implement `bulk.SinkResponseHandler` (`OnSuccess`, `OnError`, optional `OnInit`/`Close`) to isolate per-document `BulkWriteException` errors without aborting valid documents in the same batch (panic inside `OnError` to abort without acking).
 
 ## Configuration
 
-### Dcp Configuration
+See [go-dcp configuration](https://github.com/Trendyol/go-dcp#configuration) for DCP settings. YAML files support `${ENV_VAR}` scalar expansion. Checkpointing uses `go-dcp`'s default `checkpoint.type: "auto"` (`checkpoint.interval: 60s`) gated on `batch.Ack()`; set `checkpoint.type: "manual"` to commit synchronously after every flushed batch. Unset `dcp.config.priority` defaults to `"high"`.
 
-Check out on [go-dcp](https://github.com/Trendyol/go-dcp#configuration)
+### MongoDB (`mongodb.*`)
 
-### MongoDB Specific Configuration
+| Key | Type | Default | Description |
+|:---|:---|:---|:---|
+| `connection.uri` / `connection.database` | string | required | MongoDB URI (`mongodb://`, `mongodb+srv://`, or bare `host:port`) and target database. |
+| `connection.username` / `connection.password` | string | | MongoDB credentials (`password` and embedded URI credentials redacted in logs). |
+| `connection.authSource` / `connection.authMechanism` | string | `database` / `""` | Authentication database and optional mechanism (e.g. `SCRAM-SHA-256`, `MONGODB-X509`). |
+| `connection.direct` | \*bool | `nil` | Optional direct single-host connection toggle. |
+| `collectionMapping` / `collection` | map / string | required | Routes Couchbase collections (`scope.collection` > `collection` > fallback `collection`; overridden by `Raw.MongoCollection`). |
+| `shardKeys` | []string | | Dot-path document fields appended to MongoDB query filters for sharded clusters. |
+| `appName` / `ordered` | string / \*bool | `go-dcp-mongodb` / `false` | MongoDB client app name and `BulkWrite` ordered mode (same-`_id` ordering is preserved regardless). |
+| `batch.messageCountLimit` / `batch.byteSizeLimit` | int / int\|string | `1000` / `10mb` | Max items (`1..1,000,000`) and estimated bytes (up to `1 GiB`) per DCP micro-batch. |
+| `batch.tickerDuration` | duration | `1s` | Max wait before flushing a partial micro-batch. |
+| `batch.concurrentRequest` | int | `4` | Max pipelined batch flushes in flight (`1..256`; `1` = synchronous). |
+| `batch.maxBulkWriteOps` | int | `1000` | Max operations per MongoDB `BulkWrite` RPC (`1..100,000`). |
+| `connectionPool` | object | `100` / `5` / `300000` | `maxPoolSize`, `minPoolSize`, and `maxIdleTimeMS`. |
+| `timeouts` | object | `10000` / `30000` | `connectTimeoutMS`, `serverSelectionTimeoutMS`, `socketTimeoutMS`, and `bulkRequestTimeoutMS`. |
+| `tls` | object | | `enable`, `caPath`, `certPath`, `keyPath`, `serverName`, `insecureSkipVerify` (TLS 1.2+ minimum). |
+| `writeConcern` | object | | Optional `w` (`"majority"`, numeric, or tag), `journal`, and `wTimeoutMS`. |
+| `retryPolicy` | object | `3` / `100ms` / `1s` | `maxRetries` (`-1` disables; max `100`), `minRetryDelay`, and `maxRetryDelay` (exponential backoff with `crypto/rand` jitter). |
 
-MongoDB configuration is organized into logical groups for better management:
+## Metrics
 
-#### Connection Settings (`mongodb.connection`)
+All `go-dcp` metrics ([reference](https://github.com/Trendyol/go-dcp#exposed-metrics)) and `prometheus.DefaultGatherer` are exposed automatically on `/metrics` alongside 22 MongoDB-sink metrics (`cbgo_mongodb_connector_*`):
 
-| Variable                      | Type   | Required | Default | Description                                                                                  |
-|-------------------------------|--------|----------|---------|----------------------------------------------------------------------------------------------|
-| `mongodb.connection.uri`      | string | yes      |         | MongoDB connection URI (e.g., "localhost:27017")                                             |
-| `mongodb.connection.database` | string | yes      |         | MongoDB database name                                                                        |
-| `mongodb.connection.username` | string | no       |         | MongoDB username for authentication                                                          |
-| `mongodb.connection.password` | string | no       |         | MongoDB password for authentication                                                          |
+<details>
+<summary>Show all 22 connector metrics</summary>
 
-#### Batch Processing Settings (`mongodb.batch`)
+| Metric | Type | Labels | Description |
+|:---|:---|:---|:---|
+| `cbgo_mongodb_connector_update_operations_total` | Counter | `collection`, `status` | Total insert/replace/update operations (`success`, `error`). |
+| `cbgo_mongodb_connector_delete_operations_total` | Counter | `collection`, `status` | Total delete operations (`success`, `error`). |
+| `cbgo_mongodb_connector_latency_ms_current` | Gauge | — | Latest event-to-completion latency (ms). |
+| `cbgo_mongodb_connector_bulk_request_process_latency_ms_current` | Gauge | — | Latest batch flush duration (ms). |
+| `cbgo_mongodb_connector_bulk_request_size_current` | Gauge | — | Items in the latest batch flushed to MongoDB. |
+| `cbgo_mongodb_connector_bulk_request_byte_size_current` | Gauge | — | Estimated payload bytes in the latest batch. |
+| `cbgo_mongodb_connector_batch_flushes_total` | Counter | `status` | Completed batch flushes (`success`, `error`). |
+| `cbgo_mongodb_connector_batch_duration_seconds` | Histogram | — | Batch flush duration (s). |
+| `cbgo_mongodb_connector_batch_size` | Histogram | — | Batch item count distribution. |
+| `cbgo_mongodb_connector_batch_bytes` | Histogram | — | Estimated batch payload size distribution (bytes). |
+| `cbgo_mongodb_connector_write_total` | Counter | `collection`, `operation`, `status` | Executed writes (max 1000 `(collection, operation)` pairs, `__other__` overflow). |
+| `cbgo_mongodb_connector_bulk_write_duration_seconds` | Histogram | — | Individual MongoDB `BulkWrite` RPC duration (s). |
+| `cbgo_mongodb_connector_retried_writes_total` | Counter | — | Transient MongoDB bulk write retries. |
+| `cbgo_mongodb_connector_write_errors_total` | Counter | `class` | Write errors by class (`timeout`, `network`, `primary_change`, `duplicate_key`, `write_concern`, `validation`, `auth`, `other`). |
+| `cbgo_mongodb_connector_mapper_duration_seconds` | Histogram | — | Micro-batch mapper execution duration (s). |
+| `cbgo_mongodb_connector_skipped_events_total` | Counter | — | DCP events mapped to zero MongoDB operations. |
+| `cbgo_mongodb_connector_in_flight_batches` | Gauge | — | Current pipelined batches in flight. |
+| `cbgo_mongodb_connector_in_flight_requests` | Gauge | — | Current concurrent MongoDB `BulkWrite` RPCs in flight. |
+| `cbgo_mongodb_connector_pending_acks` | Gauge | — | Current FIFO DCP ack queue depth. |
+| `cbgo_mongodb_connector_slot_waits_total` | Counter | — | Pipeline waits for a free batch slot or pending ack capacity. |
+| `cbgo_mongodb_connector_key_conflict_waits_total` | Counter | — | Pipeline waits on an in-flight key conflict. |
+| `cbgo_mongodb_connector_sink_handler_errors_total` | Counter | — | Write errors routed to `SinkResponseHandler.OnError`. |
 
-| Variable                             | Type          | Required | Default | Description                                                                                                                                                 |
-|--------------------------------------|---------------|----------|---------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `mongodb.batch.messageCountLimit`    | int           | no       | 1000    | Maximum message count for batch, if exceed flush will be triggered                                                                                          |
-| `mongodb.batch.byteSizeLimit`        | int, string   | no       | 10mb    | Maximum size(byte) for batch, if exceed flush will be triggered. Supports units like "10mb", "1gb"                                                          |
-| `mongodb.batch.tickerDuration`       | time.Duration | no       | 10s     | Batch is being flushed automatically at specific time intervals for long waiting messages in batch                                                          |
-| `mongodb.batch.commitTickerDuration` | time.Duration | no       | 0s      | Configures checkpoint offset save time, By default, after batch flushing, the offsets are updated immediately, this period can be increased for performance |
-| `mongodb.batch.concurrentRequest`    | int           | no       | 1       | Concurrent bulk request count                                                                                                                               |
+</details>
 
-#### Connection Pool Settings (`mongodb.connectionPool`)
+## Development
 
-| Variable                               | Type   | Required | Default | Description                                                                                 |
-|----------------------------------------|--------|----------|---------|---------------------------------------------------------------------------------------------|
-| `mongodb.connectionPool.maxPoolSize`   | uint64 | no       | 100     | Maximum number of connections in the connection pool                                        |
-| `mongodb.connectionPool.minPoolSize`   | uint64 | no       | 5       | Minimum number of connections to maintain in the connection pool                            |
-| `mongodb.connectionPool.maxIdleTimeMS` | int64  | no       | 300000  | Maximum time (in milliseconds) a connection can remain idle before being closed (5 minutes) |
-
-#### Timeout Settings (`mongodb.timeouts`)
-
-| Variable                                    | Type  | Required | Default | Description                                                                                   |
-|---------------------------------------------|-------|----------|---------|-----------------------------------------------------------------------------------------------|
-| `mongodb.timeouts.connectTimeoutMS`         | int64 | no       | 10000   | Connection timeout in milliseconds (10 seconds)                                               |
-| `mongodb.timeouts.serverSelectionTimeoutMS` | int64 | no       | 30000   | Server selection timeout in milliseconds (30 seconds)                                         |
-| `mongodb.timeouts.socketTimeoutMS`          | int64 | no       | 30000   | Socket timeout in milliseconds (30 seconds)                                                   |
-| `mongodb.timeouts.bulkRequestTimeoutMS`     | int64 | no       | 30000   | Bulk request timeout in milliseconds (30 seconds)                                             |
-
-#### General Settings
-
-| Variable                     | Type              | Required | Default | Description                                                                                   |
-|------------------------------|-------------------|----------|---------|-----------------------------------------------------------------------------------------------|
-| `mongodb.collectionMapping`  | map[string]string | yes      |         | Maps Couchbase collection names to MongoDB collection names                                   |
-| `mongodb.shardKeys`          | []string          | no       |         | List of shard key paths from document for MongoDB sharded clusters. Used in query filters     |
-
-### Configuration Example
-
-```yaml
-mongodb:
-  connection:
-    uri: "localhost:27017"
-    database: "exampleDB"
-    username: "user"
-    password: "pass"
-  collectionMapping:
-    _default: "exampleCollection"
-    users: "userCollection"
-    products: "productCollection"
-  batch:
-    messageCountLimit: 1000
-    byteSizeLimit: "10mb"
-    tickerDuration: 10s
-    concurrentRequest: 2
-  connectionPool:
-    maxPoolSize: 100
-    minPoolSize: 5
-    maxIdleTimeMS: 300000  # 5 minutes
-  timeouts:
-    connectTimeoutMS: 10000  # 10 seconds
-    serverSelectionTimeoutMS: 30000  # 30 seconds
-    socketTimeoutMS: 30000  # 30 seconds
-    bulkRequestTimeoutMS: 30000  # 30 seconds
-  shardKeys:
-    - "customer.id"
-    - "tenant.id"
+```bash
+make test              # Unit tests with -race
+make lint              # golangci-lint v2.15.0 (root + test/integration)
+make build-examples    # Build all 6 example modules
+make compose           # Start Couchbase 8.0.4 + MongoDB 8.0
+make test-integration  # Live E2E tests with -race
+make compose-down      # Stop and remove containers/volumes
 ```
 
-## Exposed metrics
+## Security · License
 
-| Metric Name                                                      | Description                    | Labels                                                                                                                                                                              | Value Type |
-|------------------------------------------------------------------|--------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|
-| cbgo_mongodb_connector_latency_ms_current                        | Time to adding to the batch.   | N/A                                                                                                                                                                                 | Gauge      |
-| cbgo_mongodb_connector_bulk_request_process_latency_ms_current   | Time to process bulk request.  | N/A                                                                                                                                                                                 | Gauge      |
-| cbgo_mongodb_connector_update_operations_total                   | Count of update operations     | `collection`: MongoDB collection name, `status`: Operation result (`success`, `error`)                                                                                              | Counter    |
-| cbgo_mongodb_connector_delete_operations_total                   | Count of delete operations     | `collection`: MongoDB collection name, `status`: Operation result (`success`, `error`)                                                                                              | Counter    |
-
-
-You can also use all DCP-related metrics explained [here](https://github.com/Trendyol/go-dcp#exposed-metrics).
-All DCP-related metrics are automatically injected. It means you don't need to do anything.
-
-## Grafana Metric Dashboard
-
-[Grafana & Prometheus Example](example/grafana)
-
-## Batch Processing and Partial Write Behavior
-
-**Partial Write Behavior should not be problematic** since the connector uses upsert operations by default, ensuring that reprocessing the same events will not cause data inconsistency. However, users should be aware of this behavior for specific use cases where it might be relevant For such cases, you may want to reduce `concurrentRequest` to 1 to minimize the scope of potential reprocessing.
-
-## Contributing
-
-Go Dcp MongoDB is always open for direct contributions. For more information please check
-our [Contribution Guideline document](./CONTRIBUTING.md).
-
-## License
-
-Released under the [MIT License](LICENSE).
+See [SECURITY.md](SECURITY.md). Released under the [MIT License](LICENSE).
