@@ -137,7 +137,7 @@ func TestDefaultMapper(t *testing.T) {
 		assert.Equal(t, "doc-1", raw.ID)
 		assert.Equal(t, "doc-1", raw.Document["_id"])
 		assert.Equal(t, "alice", raw.Document["name"])
-		assert.Equal(t, int32(30), raw.Document["age"])
+		assert.Equal(t, int64(30), raw.Document["age"])
 		assert.Equal(t, int64(9000000000), raw.Document["big"])
 		assert.Equal(t, float64(19.5), raw.Document["price"])
 	})

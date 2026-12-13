@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"strconv"
 	"strings"
 
@@ -104,9 +103,6 @@ func normalizeJSONValue(v any) any {
 		s := string(x)
 		if !strings.ContainsAny(s, ".eE") {
 			if i, err := strconv.ParseInt(s, 10, 64); err == nil {
-				if i >= math.MinInt32 && i <= math.MaxInt32 {
-					return int32(i)
-				}
 				return i
 			}
 		}
