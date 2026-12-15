@@ -5,7 +5,7 @@ go 1.26.0
 replace github.com/Trendyol/go-dcp-mongodb => ./../..
 
 require (
-	github.com/Trendyol/go-dcp v1.4.3
+	github.com/Trendyol/go-dcp v1.4.5
 	github.com/Trendyol/go-dcp-mongodb v0.0.1
 	go.mongodb.org/mongo-driver v1.17.10
 )
