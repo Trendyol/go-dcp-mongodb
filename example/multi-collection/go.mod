@@ -3,7 +3,7 @@ module multi-collection
 go 1.26.0
 
 require (
-	github.com/Trendyol/go-dcp v1.4.3
+	github.com/Trendyol/go-dcp v1.4.5
 	github.com/Trendyol/go-dcp-mongodb v1.0.0
 	go.mongodb.org/mongo-driver v1.17.10
 )
